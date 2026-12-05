@@ -36,18 +36,16 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install FFmpeg when animated wallpapers are present
+      - name: Install FFmpeg for thumbnail generation and video metadata
         shell: bash
         run: |
           set -euo pipefail
-          if find videos/wallpapers -maxdepth 1 -type f \
-            | grep -Eiq '\.(mp4|m4v|webm|ogv)$'; then
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
             sudo apt-get update
             sudo apt-get install --yes ffmpeg
-            ffprobe -version | head -n 1
-          else
-            echo "No animated wallpapers found; skipping FFmpeg installation."
           fi
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
 
       - name: Synchronize wallpaper manifest
         run: python3 scripts/sync_wallpapers.py
@@ -91,6 +89,9 @@ jobs:
 
       - name: Generate wallpaper feeds
         run: python3 scripts/generate_feeds.py
+
+      - name: Generate gallery thumbnails
+        run: python3 scripts/generate_thumbnails.py
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5

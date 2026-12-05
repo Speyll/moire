@@ -101,7 +101,8 @@ Review `data/wallpapers.json`, then commit and push the images and manifest. The
 - Stores `width`, `height`, and `orientation` for both media types.
 - Preserves existing titles, descriptions, IDs, manual order, and other metadata.
 - Refreshes technical dimension fields when an existing image changes.
-- Leaves entries whose image is temporarily missing in place.
+- Removes manifest entries automatically when their managed image or video file is deleted. It only prunes when the corresponding media directory exists, so an incomplete checkout does not erase entries.
+- Keeps entries for files that still exist even if their metadata cannot currently be read, reporting a warning instead.
 - Writes nothing when the manifest is already up to date.
 - Supports `--dry-run` to preview without modifying the manifest.
 
@@ -163,9 +164,9 @@ The gallery uses the stored dimensions for filtering, so it does not load every 
 
 - Edit `title` or add an optional `description` directly in the manifest.
 - Reorder by changing `order` values. Lower numbers appear first. Ties keep their order in the JSON file.
-- To remove a wallpaper, delete its entry from the manifest and delete its file from the matching `images/wallpapers/` or `videos/wallpapers/` directory.
-- The sync script never removes entries automatically, including when an image is missing.
-- To rename a media file, rename the file and update its corresponding `image` or `video` path, or remove the old entry and run the sync script to add the new file.
+- To remove a wallpaper, delete its file from `images/wallpapers/` or `videos/wallpapers/` and push. The next GitHub Actions sync automatically removes its manifest entry, then regenerates the feeds and deploys the cleaned gallery.
+- The sync only prunes entries when the corresponding media directory exists. If an entire directory is absent (for example, in an incomplete checkout), its entries are preserved.
+- To rename a media file while preserving its title, description, ID and order, rename the file and update its `image` or `video` path in the manifest before pushing. Otherwise the old entry is removed and the renamed file is imported as a new entry.
 
 ## Feeds
 
@@ -194,6 +195,24 @@ Generate them locally when needed:
 ```bash
 python3 scripts/generate_feeds.py
 ```
+
+## Gallery thumbnails
+
+The gallery uses generated WebP previews instead of loading original media into every card. GitHub Actions creates thumbnails under `thumbnails/` during each deployment:
+
+- Still images are resized to a maximum 640 px edge.
+- Animated wallpapers get a representative frame as a WebP preview; the original video is only loaded in the full preview dialog.
+- Card previews are lazy-loaded. The first few visible cards receive higher fetch priority.
+- Full-resolution originals, copy actions, direct links and all eight feeds remain unchanged.
+- `thumbnails/` is generated output and is not committed.
+
+For local preview, generate the thumbnails once with FFmpeg installed:
+
+```bash
+python3 scripts/generate_thumbnails.py
+```
+
+Useful options: `--max-dimension 640`, `--quality 84`, `--seek 0.7` for the video frame, and `--force` to regenerate existing previews.
 
 ## Preview locally
 

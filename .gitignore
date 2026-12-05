@@ -4,3 +4,6 @@ __pycache__/
 
 # Generated at deploy time by scripts/generate_feeds.py.
 feeds/
+
+# Generated during the GitHub Pages build; originals stay in the repository.
+thumbnails/

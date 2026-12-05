@@ -65,15 +65,7 @@
   };
 
   let toastTimer = 0;
-  let cardVideoObserver = null;
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-  reducedMotionQuery.addEventListener?.("change", (event) => {
-    if (event.matches) {
-      elements.gallery?.querySelectorAll(".card-video").forEach((video) => video.pause());
-    } else {
-      observeCardVideos();
-    }
-  });
 
   /**
    * Fail early with a useful message if the HTML and JavaScript do not match.
@@ -115,6 +107,28 @@
     if (width > height) return "landscape";
     if (width < height) return "portrait";
     return "square";
+  }
+
+  /**
+   * Thumbnails are generated during the Pages build at
+   * thumbnails/<original-media-path>.webp. Originals remain the source for
+   * the lightbox, direct links, copying and feeds.
+   */
+  function thumbnailUrlFor(mediaUrl) {
+    if (!mediaUrl) return null;
+    try {
+      const parsed = new URL(mediaUrl);
+      let relativePath = parsed.pathname;
+      const sitePrefix = BASE_PATH ? `${BASE_PATH}/` : "/";
+      if (relativePath.startsWith(sitePrefix)) {
+        relativePath = relativePath.slice(sitePrefix.length);
+      }
+      relativePath = relativePath.replace(/^\/+/, "");
+      if (!relativePath || relativePath.split("/").includes("..")) return null;
+      return new URL(`thumbnails/${relativePath}.webp`, SITE_BASE).href;
+    } catch {
+      return null;
+    }
   }
 
   function orientationLabel(orientation) {
@@ -200,7 +214,11 @@
     const type = raw.type === "video" || typeof raw.video === "string" ? "video" : "image";
     const source = asString(type === "video" ? raw.video : raw.image);
     const mediaUrl = resolveMediaPath(source);
-    const posterUrl = type === "video" && raw.poster ? resolveMediaPath(asString(raw.poster)) : null;
+    const thumbnailUrl = thumbnailUrlFor(mediaUrl);
+    const customPosterUrl = type === "video" && raw.poster
+      ? resolveMediaPath(asString(raw.poster))
+      : null;
+    const posterUrl = customPosterUrl;
     const id = asString(raw.id) || `wallpaper-${index}`;
     const width = positiveInteger(raw.width);
     const height = positiveInteger(raw.height);
@@ -225,6 +243,7 @@
       type,
       source,
       mediaUrl,
+      thumbnailUrl,
       posterUrl,
       width,
       height,
@@ -295,20 +314,6 @@
     container.append(fallback);
   }
 
-  function failCardVideo(video) {
-    const openButton = video.closest(".card-open");
-    if (!openButton) return;
-    video.pause();
-    video.removeAttribute("src");
-    video.load();
-    video.remove();
-    createFallback(openButton, "Video preview unavailable");
-    openButton.setAttribute(
-      "aria-label",
-      `${openButton.dataset.previewTitle || "Wallpaper"} — Video preview unavailable`
-    );
-  }
-
   function buildCard(wallpaper, index) {
     const card = document.createElement("article");
     card.className = "wallpaper-card";
@@ -329,41 +334,50 @@
       `Preview ${wallpaper.title}${wallpaper.type === "video" ? " (animated)" : ""}`
     );
 
-    if (wallpaper.mediaUrl && wallpaper.type === "video") {
-      const video = document.createElement("video");
-      video.className = "card-video";
-      video.muted = true;
-      video.defaultMuted = true;
-      video.loop = true;
-      video.playsInline = true;
-      video.preload = "none";
-      video.setAttribute("aria-hidden", "true");
-      video.dataset.videoSrc = wallpaper.mediaUrl;
-      if (wallpaper.posterUrl) video.poster = wallpaper.posterUrl;
-      video.addEventListener("loadeddata", () => video.classList.add("is-loaded"), { once: true });
-      video.addEventListener("error", () => failCardVideo(video), { once: true });
-      openButton.append(video);
-    } else if (wallpaper.mediaUrl) {
+    if (wallpaper.mediaUrl) {
       const image = document.createElement("img");
-      image.alt = wallpaper.title;
-      image.loading = index < 6 ? "eager" : "lazy";
+      const thumbnail = wallpaper.type === "video"
+        ? (wallpaper.thumbnailUrl || wallpaper.posterUrl)
+        : (wallpaper.thumbnailUrl || wallpaper.mediaUrl);
+      image.alt = wallpaper.type === "video"
+        ? `${wallpaper.title} video preview`
+        : wallpaper.title;
+      image.loading = index < 4 ? "eager" : "lazy";
       image.decoding = "async";
+      if (index < 2) image.fetchPriority = "high";
       image.addEventListener("load", () => image.classList.add("is-loaded"), {
         once: true,
       });
       image.addEventListener(
         "error",
         () => {
+          // Local previews may not have generated thumbnails yet. For stills,
+          // fall back once to the original; video cards stay poster-only.
+          if (wallpaper.type === "image" && thumbnail !== wallpaper.mediaUrl &&
+              image.dataset.originalFallback !== "true") {
+            image.dataset.originalFallback = "true";
+            image.src = wallpaper.mediaUrl;
+            return;
+          }
+          if (wallpaper.type === "video" && wallpaper.posterUrl &&
+              thumbnail !== wallpaper.posterUrl && image.dataset.posterFallback !== "true") {
+            image.dataset.posterFallback = "true";
+            image.src = wallpaper.posterUrl;
+            return;
+          }
           image.remove();
-          createFallback(openButton, "Image unavailable");
+          createFallback(
+            openButton,
+            wallpaper.type === "video" ? "Video preview unavailable" : "Image unavailable"
+          );
           openButton.setAttribute(
             "aria-label",
-            `Preview ${wallpaper.title} — Image unavailable`
+            `Preview ${wallpaper.title} — Preview unavailable`
           );
         },
-        { once: true }
       );
-      image.src = wallpaper.mediaUrl;
+      if (thumbnail) image.src = thumbnail;
+      else image.src = wallpaper.mediaUrl;
       openButton.append(image);
     } else {
       createFallback(openButton);
@@ -420,64 +434,7 @@
     return card;
   }
 
-  function stopCardVideoPlayback() {
-    if (cardVideoObserver) {
-      cardVideoObserver.disconnect();
-      cardVideoObserver = null;
-    }
-    elements.gallery.querySelectorAll(".card-video").forEach((video) => {
-      video.pause();
-      video.removeAttribute("src");
-      video.load();
-    });
-  }
-
-  function observeCardVideos() {
-    if (cardVideoObserver) {
-      cardVideoObserver.disconnect();
-      cardVideoObserver = null;
-    }
-    const videos = Array.from(elements.gallery.querySelectorAll("video[data-video-src]"));
-    if (!videos.length) return;
-
-    const loadVideo = (video) => {
-      if (!video.src) {
-        video.src = video.dataset.videoSrc;
-        video.preload = reducedMotionQuery.matches ? "auto" : "none";
-        video.load();
-      }
-    };
-
-    if (!("IntersectionObserver" in window)) {
-      videos.slice(0, 2).forEach((video) => {
-        loadVideo(video);
-        if (!reducedMotionQuery.matches) video.play().catch(() => {});
-      });
-      return;
-    }
-
-    cardVideoObserver = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          const video = entry.target;
-          if (entry.isIntersecting) {
-            loadVideo(video);
-            if (!reducedMotionQuery.matches) {
-              video.play().catch(() => {});
-            }
-          } else {
-            video.pause();
-          }
-        });
-      },
-      { rootMargin: "120px 0px", threshold: 0.12 }
-    );
-
-    videos.forEach((video) => cardVideoObserver.observe(video));
-  }
-
   function renderGallery() {
-    stopCardVideoPlayback();
     const fragment = document.createDocumentFragment();
     state.visible.forEach((wallpaper, index) => {
       fragment.append(buildCard(wallpaper, index));
@@ -485,7 +442,6 @@
     elements.gallery.replaceChildren(fragment);
     elements.gallery.hidden = state.visible.length === 0;
     elements.gallery.setAttribute("aria-busy", "false");
-    observeCardVideos();
   }
 
   function renderSkeletons() {
@@ -873,6 +829,7 @@
     const video = elements.previewVideo;
     video.pause();
     video.removeAttribute("src");
+    video.removeAttribute("poster");
     video.load();
     video.hidden = true;
     video.onerror = null;
@@ -919,7 +876,7 @@
     image.src = url;
   }
 
-  function setPreviewVideo(url) {
+  function setPreviewVideo(url, posterUrl) {
     resetPreviewMedia();
     const video = elements.previewVideo;
     elements.previewLoader.hidden = false;
@@ -939,6 +896,7 @@
     video.loop = true;
     video.playsInline = true;
     video.preload = "metadata";
+    if (posterUrl) video.poster = posterUrl;
     video.onloadeddata = () => {
       elements.previewLoader.hidden = true;
       elements.previewImageError.hidden = true;
@@ -1014,7 +972,7 @@
     }
 
     if (wallpaper.type === "video") {
-      setPreviewVideo(wallpaper.mediaUrl);
+      setPreviewVideo(wallpaper.mediaUrl, wallpaper.thumbnailUrl || wallpaper.posterUrl);
     } else {
       setPreviewImage(wallpaper.mediaUrl, wallpaper.title);
     }
