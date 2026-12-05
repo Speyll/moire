@@ -1,16 +1,8 @@
 #!/usr/bin/env python3
-"""Generate the plain-text wallpaper URL feeds from data/wallpapers.json.
+"""Generate static-image and animated-video URL feeds from the manifest.
 
-The manifest stays the single source of truth. Feeds are derived from its
-entries, manual order, and orientation. Four stable files are written:
-
-    feeds/all.txt
-    feeds/landscape.txt
-    feeds/portrait.txt
-    feeds/square.txt
-
-Each file holds one absolute wallpaper URL per line, with no other formatting.
-The files are generated during deployment and are not committed.
+The manifest is the single source of truth. Image feed paths and behavior are
+kept stable; animated feeds are written below feeds/animated/.
 """
 
 from __future__ import annotations
@@ -26,7 +18,8 @@ if str(SCRIPT_DIR) not in sys.path:
 
 from sync_wallpapers import (  # noqa: E402
     load_manifest,
-    normalize_image_key,
+    manifest_media,
+    normalize_media_key,
     numeric_order,
     orientation_for,
 )
@@ -49,7 +42,6 @@ def positive_dimension(value: object) -> int | None:
 
 
 def entry_orientation(entry: dict[str, object]) -> str:
-    """Return the entry's orientation, matching how the gallery derives it."""
     width = positive_dimension(entry.get("width"))
     height = positive_dimension(entry.get("height"))
     if width and height:
@@ -76,8 +68,8 @@ def manual_order(entries: list[dict[str, object]]) -> list[dict[str, object]]:
     return [entry for _, entry in sorted(enumerate(entries), key=sort_key)]
 
 
-def feed_url(value: object) -> str | None:
-    """Turn a manifest image path into an absolute direct wallpaper URL."""
+def feed_url(value: object, expected_root: str) -> str | None:
+    """Turn a manifest path into an absolute same-site media URL."""
     if not isinstance(value, str):
         return None
 
@@ -87,27 +79,31 @@ def feed_url(value: object) -> str | None:
 
     parsed = urlsplit(raw)
     if parsed.scheme or parsed.netloc:
-        # Absolute paths are only accepted when they point at this site.
         if not raw.lower().startswith(SITE_URL.lower()):
             return None
 
-    key = normalize_image_key(raw)
+    key = normalize_media_key(raw)
     if not key or key == "." or key.startswith("../"):
+        return None
+    if not key.startswith(expected_root + "/"):
         return None
 
     return f"{SITE_URL}{quote(key, safe='/')}"
 
 
 def build_feeds(entries: list[object]):
-    """Group absolute URLs by feed, preserving the manifest's manual order."""
-    wallpaper_entries = [entry for entry in entries if isinstance(entry, dict)]
+    """Build the original image-only feeds, preserving their exact behavior."""
+    image_entries = [
+        entry for entry in entries
+        if isinstance(entry, dict) and manifest_media(entry) and manifest_media(entry)[0] == "image"
+    ]
     feeds: dict[str, list[str]] = {name: [] for name in FEED_NAMES}
     seen: set[str] = set()
     duplicates = 0
     skipped = 0
 
-    for entry in manual_order(wallpaper_entries):
-        url = feed_url(entry.get("image"))
+    for entry in manual_order(image_entries):
+        url = feed_url(entry.get("image"), "images/wallpapers")
         if url is None:
             skipped += 1
             continue
@@ -124,14 +120,42 @@ def build_feeds(entries: list[object]):
     return feeds, skipped, duplicates
 
 
-def write_feeds(feeds: dict[str, list[str]]) -> None:
-    try:
-        FEEDS_DIR.mkdir(parents=True, exist_ok=True)
+def build_animated_feeds(entries: list[object]):
+    """Build separate video-only feeds so existing image clients stay safe."""
+    video_entries = [
+        entry for entry in entries
+        if isinstance(entry, dict) and manifest_media(entry) and manifest_media(entry)[0] == "video"
+    ]
+    feeds: dict[str, list[str]] = {name: [] for name in FEED_NAMES}
+    seen: set[str] = set()
+    duplicates = 0
+    skipped = 0
 
+    for entry in manual_order(video_entries):
+        url = feed_url(entry.get("video"), "videos/wallpapers")
+        if url is None:
+            skipped += 1
+            continue
+        if url in seen:
+            duplicates += 1
+            continue
+
+        seen.add(url)
+        feeds["all"].append(url)
+        orientation = entry_orientation(entry)
+        if orientation:
+            feeds[orientation].append(url)
+
+    return feeds, skipped, duplicates
+
+
+def write_feed_group(directory: Path, feeds: dict[str, list[str]], relative_label: str) -> None:
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
         for name in FEED_NAMES:
             urls = feeds[name]
             content = "".join(f"{url}\n" for url in urls)
-            path = FEEDS_DIR / f"{name}.txt"
+            path = directory / f"{name}.txt"
             temporary_path = path.with_name(f".{path.name}.tmp")
 
             with temporary_path.open("w", encoding="utf-8", newline="\n") as handle:
@@ -140,28 +164,34 @@ def write_feeds(feeds: dict[str, list[str]]) -> None:
 
             count = len(urls)
             print(
-                f"{path.relative_to(ROOT)}: {count} "
+                f"{(path.relative_to(ROOT)).as_posix()}: {count} "
                 f"URL{'s' if count != 1 else ''}."
             )
     except OSError as error:
-        raise SystemExit(f"error: could not write the feeds: {error}") from error
+        raise SystemExit(f"error: could not write {relative_label} feeds: {error}") from error
 
 
 def main() -> int:
     entries = load_manifest()
-    feeds, skipped, duplicates = build_feeds(entries)
-    write_feeds(feeds)
+    image_feeds, image_skipped, image_duplicates = build_feeds(entries)
+    video_feeds, video_skipped, video_duplicates = build_animated_feeds(entries)
 
+    # Keep the existing static paths byte-compatible; animated feeds are new.
+    write_feed_group(FEEDS_DIR, image_feeds, "image")
+    write_feed_group(FEEDS_DIR / "animated", video_feeds, "animated")
+
+    skipped = image_skipped + video_skipped
+    duplicates = image_duplicates + video_duplicates
     if duplicates:
         print(
-            f"warning: ignored {duplicates} duplicate wallpaper URL"
+            f"warning: ignored {duplicates} duplicate media URL"
             f"{'s' if duplicates != 1 else ''}.",
             file=sys.stderr,
         )
     if skipped:
         print(
-            f"warning: skipped {skipped} manifest "
-            f"entr{'ies' if skipped != 1 else 'y'} without a usable image path.",
+            f"warning: skipped {skipped} manifest entr"
+            f"{'ies' if skipped != 1 else 'y'} without a usable media path.",
             file=sys.stderr,
         )
 

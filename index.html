@@ -8,7 +8,7 @@
   <meta name="description" content="Moiré, a personal wallpaper library.">
   <title>Moiré — Wallpapers</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/css/style.css?v=20261105-3">
+  <link rel="stylesheet" href="assets/css/style.css?v=20261205-1">
 </head>
 <body>
   <a class="skip-link" href="#collection">Skip to wallpapers</a>
@@ -75,11 +75,18 @@
             </button>
           </div>
 
-          <div class="orientation-filter" role="group" aria-label="Filter by orientation">
-            <button class="orientation-button is-active" type="button" data-orientation="" aria-pressed="true">All</button>
-            <button class="orientation-button" type="button" data-orientation="portrait" aria-pressed="false">Portrait</button>
-            <button class="orientation-button" type="button" data-orientation="landscape" aria-pressed="false">Landscape</button>
-            <button class="orientation-button" type="button" data-orientation="square" aria-pressed="false">Square</button>
+          <div class="filter-groups">
+            <div class="media-filter" role="group" aria-label="Filter by media type">
+              <button class="media-button is-active" type="button" data-media-type="" aria-pressed="true">All</button>
+              <button class="media-button" type="button" data-media-type="image" aria-pressed="false">Still</button>
+              <button class="media-button" type="button" data-media-type="video" aria-pressed="false">Animated</button>
+            </div>
+            <div class="orientation-filter" role="group" aria-label="Filter by orientation">
+              <button class="orientation-button is-active" type="button" data-orientation="" aria-pressed="true">All</button>
+              <button class="orientation-button" type="button" data-orientation="portrait" aria-pressed="false">Portrait</button>
+              <button class="orientation-button" type="button" data-orientation="landscape" aria-pressed="false">Landscape</button>
+              <button class="orientation-button" type="button" data-orientation="square" aria-pressed="false">Square</button>
+            </div>
           </div>
 
           <div class="sort-field">
@@ -118,15 +125,14 @@
         <section class="state-panel" id="empty-collection" aria-labelledby="empty-title" hidden>
           <svg class="state-icon" aria-hidden="true"><use href="#icon-image-off"></use></svg>
           <h2 id="empty-title">No wallpapers yet.</h2>
-          <p>Add images to <code>images/wallpapers/</code>, then run:</p>
-          <code class="empty-command">python3 scripts/sync_wallpapers.py</code>
-          <p class="state-hint">Reload the page after the manifest is updated.</p>
+          <p>Add images to <code>images/wallpapers/</code> or videos to <code>videos/wallpapers/</code>, then push to <code>main</code>.</p>
+          <p class="state-hint">GitHub Actions updates the manifest and feeds automatically.</p>
         </section>
 
         <section class="state-panel" id="empty-results" aria-labelledby="empty-results-title" hidden>
           <svg class="state-icon" aria-hidden="true"><use href="#icon-search"></use></svg>
           <h2 id="empty-results-title">No matching wallpapers.</h2>
-          <p>Try another title or orientation.</p>
+          <p>Try another title, media type or orientation.</p>
           <button class="button" id="empty-clear-filters" type="button">Clear filters</button>
         </section>
 
@@ -142,12 +148,15 @@
       </section>
       <section class="feeds" id="feeds" aria-labelledby="feeds-title">
         <h2 class="feeds-title" id="feeds-title">Feeds</h2>
-        <ul class="feeds-list">
+        <div class="feed-groups">
+          <section class="feed-group" aria-labelledby="still-feeds-title">
+            <h3 class="feed-group-title" id="still-feeds-title">Still wallpapers</h3>
+            <ul class="feeds-list">
           <li class="feed-item">
             <span class="feed-name">All</span>
             <span class="feed-actions">
               <a class="feed-link" data-feed-link="all" href="feeds/all.txt" target="_blank" rel="noopener noreferrer">feeds/all.txt</a>
-              <button class="feed-copy" type="button" data-feed-copy="all" aria-label="Copy all feed URL" title="Copy feed URL">
+              <button class="feed-copy" type="button" data-feed-copy="all" aria-label="Copy still all feed URL" title="Copy feed URL">
                 <svg aria-hidden="true"><use href="#icon-copy"></use></svg>
               </button>
             </span>
@@ -156,7 +165,7 @@
             <span class="feed-name">Landscape</span>
             <span class="feed-actions">
               <a class="feed-link" data-feed-link="landscape" href="feeds/landscape.txt" target="_blank" rel="noopener noreferrer">feeds/landscape.txt</a>
-              <button class="feed-copy" type="button" data-feed-copy="landscape" aria-label="Copy landscape feed URL" title="Copy feed URL">
+              <button class="feed-copy" type="button" data-feed-copy="landscape" aria-label="Copy still landscape feed URL" title="Copy feed URL">
                 <svg aria-hidden="true"><use href="#icon-copy"></use></svg>
               </button>
             </span>
@@ -165,7 +174,7 @@
             <span class="feed-name">Portrait</span>
             <span class="feed-actions">
               <a class="feed-link" data-feed-link="portrait" href="feeds/portrait.txt" target="_blank" rel="noopener noreferrer">feeds/portrait.txt</a>
-              <button class="feed-copy" type="button" data-feed-copy="portrait" aria-label="Copy portrait feed URL" title="Copy feed URL">
+              <button class="feed-copy" type="button" data-feed-copy="portrait" aria-label="Copy still portrait feed URL" title="Copy feed URL">
                 <svg aria-hidden="true"><use href="#icon-copy"></use></svg>
               </button>
             </span>
@@ -174,12 +183,55 @@
             <span class="feed-name">Square</span>
             <span class="feed-actions">
               <a class="feed-link" data-feed-link="square" href="feeds/square.txt" target="_blank" rel="noopener noreferrer">feeds/square.txt</a>
-              <button class="feed-copy" type="button" data-feed-copy="square" aria-label="Copy square feed URL" title="Copy feed URL">
+              <button class="feed-copy" type="button" data-feed-copy="square" aria-label="Copy still square feed URL" title="Copy feed URL">
                 <svg aria-hidden="true"><use href="#icon-copy"></use></svg>
               </button>
             </span>
           </li>
-        </ul>
+            </ul>
+          </section>
+          <section class="feed-group" aria-labelledby="animated-feeds-title">
+            <h3 class="feed-group-title" id="animated-feeds-title">Animated wallpapers</h3>
+            <ul class="feeds-list">
+          <li class="feed-item">
+            <span class="feed-name">All</span>
+            <span class="feed-actions">
+              <a class="feed-link" data-feed-link="animated/all" href="feeds/animated/all.txt" target="_blank" rel="noopener noreferrer">feeds/animated/all.txt</a>
+              <button class="feed-copy" type="button" data-feed-copy="animated/all" aria-label="Copy animated all feed URL" title="Copy feed URL">
+                <svg aria-hidden="true"><use href="#icon-copy"></use></svg>
+              </button>
+            </span>
+          </li>
+          <li class="feed-item">
+            <span class="feed-name">Landscape</span>
+            <span class="feed-actions">
+              <a class="feed-link" data-feed-link="animated/landscape" href="feeds/animated/landscape.txt" target="_blank" rel="noopener noreferrer">feeds/animated/landscape.txt</a>
+              <button class="feed-copy" type="button" data-feed-copy="animated/landscape" aria-label="Copy animated landscape feed URL" title="Copy feed URL">
+                <svg aria-hidden="true"><use href="#icon-copy"></use></svg>
+              </button>
+            </span>
+          </li>
+          <li class="feed-item">
+            <span class="feed-name">Portrait</span>
+            <span class="feed-actions">
+              <a class="feed-link" data-feed-link="animated/portrait" href="feeds/animated/portrait.txt" target="_blank" rel="noopener noreferrer">feeds/animated/portrait.txt</a>
+              <button class="feed-copy" type="button" data-feed-copy="animated/portrait" aria-label="Copy animated portrait feed URL" title="Copy feed URL">
+                <svg aria-hidden="true"><use href="#icon-copy"></use></svg>
+              </button>
+            </span>
+          </li>
+          <li class="feed-item">
+            <span class="feed-name">Square</span>
+            <span class="feed-actions">
+              <a class="feed-link" data-feed-link="animated/square" href="feeds/animated/square.txt" target="_blank" rel="noopener noreferrer">feeds/animated/square.txt</a>
+              <button class="feed-copy" type="button" data-feed-copy="animated/square" aria-label="Copy animated square feed URL" title="Copy feed URL">
+                <svg aria-hidden="true"><use href="#icon-copy"></use></svg>
+              </button>
+            </span>
+          </li>
+            </ul>
+          </section>
+        </div>
       </section>
     </main>
 
@@ -215,7 +267,8 @@
         <div class="preview-image-frame" id="preview-image-frame">
           <div class="preview-loader" id="preview-loader" aria-hidden="true"></div>
           <img id="preview-image" alt="">
-          <p class="preview-image-error" id="preview-image-error" hidden>This image could not be loaded.</p>
+          <video id="preview-video" playsinline loop muted controls preload="none" hidden></video>
+          <p class="preview-image-error" id="preview-image-error" hidden>This media could not be loaded.</p>
         </div>
         <button class="preview-nav" id="preview-next" type="button" aria-label="Next wallpaper">
           <svg aria-hidden="true"><use href="#icon-arrow-right"></use></svg>
@@ -240,6 +293,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="assets/js/app.js?v=20261105-2" defer></script>
+  <script src="assets/js/app.js?v=20261205-1" defer></script>
 </body>
 </html>
