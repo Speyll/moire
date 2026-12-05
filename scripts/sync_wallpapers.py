@@ -2,9 +2,10 @@
 """Synchronize still and animated wallpapers with data/wallpapers.json.
 
 The script uses the Python standard library for images and delegates video
-metadata inspection to ffprobe when video files are present. It adds media that
-is not already listed, refreshes technical dimensions/orientation, and leaves
-other metadata and manual ordering untouched.
+metadata inspection to ffprobe when video files are present. It adds new media,
+refreshes technical dimensions/orientation, and removes manifest entries whose
+managed files have been deleted from an available media directory. All other
+metadata and manual ordering are preserved.
 """
 
 from __future__ import annotations
@@ -491,18 +492,47 @@ def discover_videos() -> tuple[dict[str, tuple[int, int]], list[str]]:
     return videos, warnings
 
 
+def managed_media_file(kind: str, key: str) -> Path | None:
+    """Resolve a manifest path only when it belongs to a managed media folder."""
+    if kind == "image":
+        media_dir = IMAGES_DIR
+        prefix = "images/wallpapers/"
+    elif kind == "video":
+        media_dir = VIDEOS_DIR
+        prefix = "videos/wallpapers/"
+    else:
+        return None
+
+    if not key.startswith(prefix) or not media_dir.is_dir():
+        return None
+
+    relative = key[len(prefix):]
+    if not relative:
+        return None
+
+    base = media_dir.resolve()
+    candidate = (media_dir / relative).resolve()
+    try:
+        candidate.relative_to(base)
+    except ValueError:
+        # Never let a malformed manifest path escape the media directory.
+        return None
+    return candidate
+
+
 def synchronise(
     entries: list[object],
     images: dict[str, tuple[int, int]],
     videos: dict[str, tuple[int, int]] | None = None,
 ):
-    """Synchronize discovered images and videos without discarding metadata."""
+    """Synchronize media, pruning missing managed files without losing metadata."""
     videos = videos or {}
     ordered_entries: list[object] = []
     existing_by_key: dict[tuple[str, str], list[dict[str, object]]] = {}
     warnings: list[str] = []
     additions: list[str] = []
     metadata_updates: list[str] = []
+    removals: list[str] = []
 
     if not isinstance(entries, list):
         raise SystemExit("error: the manifest must be an array.")
@@ -513,10 +543,20 @@ def synchronise(
             ordered_entries.append(entry)
             continue
 
-        ordered_entries.append(entry)
         media = manifest_media(entry)
         if media:
+            kind, key = media
+            managed_file = managed_media_file(kind, key)
+            # Prune only when the relevant directory exists. A missing whole
+            # directory can mean an incomplete checkout, so preserve entries.
+            # Existing but unreadable/corrupt files are also retained for review.
+            if managed_file is not None and not managed_file.is_file():
+                label = managed_file.relative_to(ROOT).as_posix()
+                removals.append(f"{kind}: {label}")
+                continue
             existing_by_key.setdefault(media, []).append(entry)
+
+        ordered_entries.append(entry)
 
     valid_orders = [
         order
@@ -570,7 +610,7 @@ def synchronise(
         existing_by_key[(kind, key)] = [entry]
         additions.append(f"{kind}: {filename}")
 
-    return ordered_entries, additions, metadata_updates, warnings
+    return ordered_entries, additions, metadata_updates, removals, warnings
 
 
 def main() -> int:
@@ -587,7 +627,7 @@ def main() -> int:
     entries = load_manifest()
     images, image_warnings = discover_images()
     videos, video_warnings = discover_videos()
-    entries, additions, metadata_updates, sync_warnings = synchronise(entries, images, videos)
+    entries, additions, metadata_updates, removals, sync_warnings = synchronise(entries, images, videos)
     warnings = image_warnings + video_warnings + sync_warnings
 
     total = sum(1 for entry in entries if isinstance(entry, dict))
@@ -601,15 +641,17 @@ def main() -> int:
         print(f"  add  {media}")
     for media in metadata_updates:
         print(f"  sync {media}")
+    for media in removals:
+        print(f"  remove {media} (file no longer exists)")
     for warning in warnings:
         print(f"warning: {warning}", file=sys.stderr)
 
-    changed = bool(additions or metadata_updates)
+    changed = bool(additions or metadata_updates or removals)
     if args.dry_run:
         if changed:
             print(
-                f"Dry run: would add {len(additions)} and update "
-                f"{len(metadata_updates)} entr{'y' if len(metadata_updates) == 1 else 'ies'}; "
+                f"Dry run: would add {len(additions)}, update {len(metadata_updates)}, "
+                f"and remove {len(removals)} missing entr{'y' if len(removals) == 1 else 'ies'}; "
                 f"manifest would contain {total} wallpapers."
             )
         else:
@@ -620,7 +662,8 @@ def main() -> int:
         write_manifest(entries)
         print(
             f"Updated data/wallpapers.json: added {len(additions)}, "
-            f"refreshed {len(metadata_updates)}. {total} wallpapers total."
+            f"refreshed {len(metadata_updates)}, removed {len(removals)} missing media. "
+            f"{total} wallpapers total."
         )
     else:
         print(f"data/wallpapers.json is up to date ({total} wallpapers).")
