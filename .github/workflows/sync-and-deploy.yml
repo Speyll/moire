@@ -6,23 +6,22 @@ on:
       - main
   workflow_dispatch:
 
-# Serialize runs so two pushes cannot race while updating the manifest and
-# deploying. New runs wait instead of cancelling an in-progress deployment.
+# Serialize manifest updates and deployments. Runs queue instead of cancelling
+# an in-progress deployment.
 concurrency:
   group: github-pages
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Sync manifest
+    name: Sync manifest and build Pages artifact
     runs-on: ubuntu-latest
-    # A bot push (for example one made with a personal access token) and any
-    # commit marked [skip ci] should not start another sync/deploy cycle.
+    # A commit marked [skip ci] must not start another sync/deploy cycle.
+    # GITHUB_TOKEN pushes do not trigger another workflow run, but this also
+    # protects the workflow if the repository later uses a PAT for bot pushes.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' &&
-       github.actor != 'github-actions[bot]' &&
-       !contains(github.event.head_commit.message, '[skip ci]'))
+      !contains(github.event.head_commit.message, '[skip ci]')
     permissions:
       contents: write
 
@@ -37,61 +36,59 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install FFmpeg for animated wallpapers
+      - name: Install FFmpeg when animated wallpapers are present
+        shell: bash
         run: |
-          video_file="$(find videos/wallpapers -maxdepth 1 -type f 2>/dev/null | grep -Ei '\.(mp4|m4v|webm|ogv)$' | head -n 1 || true)"
-          if [ -n "$video_file" ]; then
-            if ! command -v ffprobe >/dev/null 2>&1; then
-              sudo apt-get update
-              sudo apt-get install --yes ffmpeg
-            fi
+          set -euo pipefail
+          if find videos/wallpapers -maxdepth 1 -type f \
+            | grep -Eiq '\.(mp4|m4v|webm|ogv)$'; then
+            sudo apt-get update
+            sudo apt-get install --yes ffmpeg
             ffprobe -version | head -n 1
           else
-            echo "No supported animated wallpapers found; skipping FFmpeg installation."
+            echo "No animated wallpapers found; skipping FFmpeg installation."
           fi
 
       - name: Synchronize wallpaper manifest
         run: python3 scripts/sync_wallpapers.py
 
       - name: Commit manifest changes
+        shell: bash
         run: |
           set -euo pipefail
 
           if git diff --quiet -- data/wallpapers.json; then
             echo "Manifest is already up to date."
-            exit 0
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+            git add data/wallpapers.json
+            git commit -m "chore: sync wallpaper manifest [skip ci]"
+
+            # Incorporate any human push that landed while this run was active.
+            git pull --rebase origin main
+
+            # A video might have arrived in that newer commit. Ensure ffprobe
+            # exists before re-running synchronization against the rebased tree.
+            if find videos/wallpapers -maxdepth 1 -type f \
+              | grep -Eiq '\.(mp4|m4v|webm|ogv)$'; then
+              if ! command -v ffprobe >/dev/null 2>&1; then
+                sudo apt-get update
+                sudo apt-get install --yes ffmpeg
+              fi
+            fi
+
+            python3 scripts/sync_wallpapers.py
+            git add data/wallpapers.json
+
+            if ! git diff --cached --quiet; then
+              git commit --amend --no-edit
+            fi
+
+            git push origin HEAD:main
           fi
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          git add data/wallpapers.json
-          git commit -m "chore: sync wallpaper manifest [skip ci]"
-
-          # The concurrency group serializes runs, but a human push can still
-          # land while this job is running. Rebase, re-run the sync, and amend
-          # the bot commit so the manifest also covers any new images.
-          git pull --rebase origin main
-
-          # A video may have arrived in the remote commit during this run.
-          # Make sure ffprobe is available before the post-rebase sync too.
-          video_file="$(find videos/wallpapers -maxdepth 1 -type f 2>/dev/null | grep -Ei '\.(mp4|m4v|webm|ogv)$' | head -n 1 || true)"
-          if [ -n "$video_file" ] && ! command -v ffprobe >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install --yes ffmpeg
-          fi
-
-          python3 scripts/sync_wallpapers.py
-          git add data/wallpapers.json
-
-          if ! git diff --cached --quiet; then
-            git commit --amend --no-edit
-          fi
-
-          git push origin HEAD:main
-
-      # The manifest is final at this point, including the re-sync after a
-      # rebase, so the feeds always mirror the committed manual order.
       - name: Generate wallpaper feeds
         run: python3 scripts/generate_feeds.py
 
@@ -99,45 +96,8 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: .
-          # Keep .nojekyll and other hidden static files in the deployment.
-          # Includes the generated feeds/ directory from the step above.
-          include-hidden-files: true
-
-  deploy:
-    name: Deploy to GitHub Pages
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-
-    steps:
-      - name: Deploy
-        id: deployment
-        uses: actions/deploy-pages@v5
-          python3 scripts/sync_wallpapers.py
-          git add data/wallpapers.json
-
-          if ! git diff --cached --quiet; then
-            git commit --amend --no-edit
-          fi
-
-          git push origin HEAD:main
-
-      # The manifest is final at this point, including the re-sync after a
-      # rebase, so the feeds always mirror the committed manual order.
-      - name: Generate wallpaper feeds
-        run: python3 scripts/generate_feeds.py
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v5
-        with:
-          path: .
-          # Keep .nojekyll and other hidden static files in the deployment.
-          # Includes the generated feeds/ directory from the step above.
+          # Include .nojekyll and generated feeds; the action always excludes
+          # .git and .github itself.
           include-hidden-files: true
 
   deploy:
