@@ -1845,5 +1845,35 @@
     "order": 2290,
     "type": "video",
     "video": "videos/wallpapers/stormlight-over-fields__steam-3707883496.mp4"
+  },
+  {
+    "id": "9d5404d1-113e-593e-b24c-406a694224ef",
+    "title": "Kirokaze food stand deviantart 621603694",
+    "width": 1920,
+    "height": 1080,
+    "orientation": "landscape",
+    "order": 2300,
+    "type": "video",
+    "video": "videos/wallpapers/kirokaze__food-stand__deviantart-621603694.mp4"
+  },
+  {
+    "id": "4beb6b95-809e-5743-bac6-f6bcd3c7ea10",
+    "title": "Kirokaze shooting stars deviantart 575378137",
+    "width": 1920,
+    "height": 1080,
+    "orientation": "landscape",
+    "order": 2310,
+    "type": "video",
+    "video": "videos/wallpapers/kirokaze__shooting-stars__deviantart-575378137.mp4"
+  },
+  {
+    "id": "1f9bc373-51dc-5274-a719-2c5d692cd46c",
+    "title": "Valenberg 80 proof midnights and 98 octane noons deviantart 571814393",
+    "width": 1920,
+    "height": 1080,
+    "orientation": "landscape",
+    "order": 2320,
+    "type": "video",
+    "video": "videos/wallpapers/valenberg__80-proof-midnights-and-98-octane-noons__deviantart-571814393.mp4"
   }
 ]
